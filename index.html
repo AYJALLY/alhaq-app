@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AL-HAQ shop manager</title>
+<link rel="manifest" href="manifest.json">
+<meta name="claude:search" content="A phone-friendly shop manager with password encryption. Track stock, sales, receipts, debtors, spending and reports, and save encrypted backup files.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef3f0;--card:#fff;--ink:#13261f;--line:#c6d6cd;--acc:#0b6e4f;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1b16;--card:#172720;--ink:#e6f1ec;--line:#2c4238;--acc:#5fd0a5;--on:#062318;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1b16;--card:#172720;--ink:#e6f1ec;--line:#2c4238;--acc:#5fd0a5;--on:#062318;color-scheme:dark}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:1rem}
+input,select,button,textarea{font:inherit;width:100%;padding:.7rem;margin:.25rem 0;border:1px solid var(--line);border-radius:.5rem;background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:var(--on);font-weight:700;border:0}
+nav{display:flex;flex-wrap:wrap;gap:.3rem}nav button{width:auto;flex:1}
+.row{background:var(--card);padding:.6rem;border-radius:.5rem;margin:.4rem 0;overflow-wrap:anywhere;white-space:pre-line}
+h1{font-size:1.2rem}
+main>h1{background:linear-gradient(135deg,var(--acc),color-mix(in srgb,var(--acc) 65%,#053a5c));color:var(--on);text-align:center;padding:1.3rem 1rem;border-radius:1.2rem;margin:0 0 .8rem}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr));gap:.4rem;background:var(--card);padding:.5rem;border-radius:1rem;border:1px solid var(--line)}
+nav button{margin:0;padding:.6rem .2rem;font-size:.85rem;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+nav+h2{background:var(--card);border:1px solid var(--line);border-left:.4rem solid var(--acc);border-radius:1rem;padding:1rem;font-size:1.5rem}
+h2,h3{color:var(--acc)}
+input,select,textarea,button{border-radius:.8rem}
+button{cursor:pointer}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{border:1px solid var(--line);border-left:.3rem solid var(--acc);border-radius:.8rem;padding:.8rem}
+canvas{border-radius:.8rem;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main><h1>AL-HAQ G.S.M SOLUTIONS</h1><div id="app"></div></main>
+<script>
+const app=document.getElementById('app');
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+let db={items:[],sales:[],pays:[],spend:[]},tab='Stock',msg='',out='';
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){msg='Could not save on this phone. Back up now.'}};
+let key,salt,queue=Promise.resolve(),files={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;document.body.append(a);a.click();a.remove()}};
+window.claude?.use('downloads').then(d=>{if(d)files=d});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+let ai=null;window.claude?.use('sample').then(a=>ai=a);
+const CATS=['Complete screen','Panel/down board','Other things','Cover and case','Sensor','Glass','Power flex'];
+const ymd=t=>new Date(t).toLocaleDateString('en-CA');
+async function toPhone(filename,data){try{if(!files)throw 0;await files.save({filename,data});return true}catch(e){return false}}
+function drawReceipt(text){const c=document.createElement('canvas');c.width=600;let x=c.getContext('2d');x.font='24px sans-serif';
+const lines=[];text.split('\n').forEach(t=>{let l='';t.split(' ').forEach(w=>{if(l&&x.measureText(l+' '+w).width>540){lines.push(l);l=w}else l=l?l+' '+w:w});lines.push(l)});
+c.height=200+lines.length*34;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,600,c.height);
+x.fillStyle='#0b6e4f';x.beginPath();x.arc(300,90,70,0,7);x.fill();
+x.strokeStyle='#fff';x.lineWidth=5;x.strokeRect(272,40,56,100);x.fillStyle='#fff';x.fillRect(290,128,20,4);x.font='bold 30px sans-serif';x.textAlign='center';x.fillText('AH',300,100);
+x.fillStyle='#111';x.font='24px sans-serif';lines.forEach((l,i)=>x.fillText(l,300,200+i*34));
+c.style.width='100%';c.setAttribute('role','img');c.setAttribute('aria-label',text);app.append(c);scrollTo(0,0);
+btn('Save receipt image',()=>c.toBlob(async b=>{if(!await toPhone('alhaq-receipt-'+Date.now()+'.png',b)){msg='Receipt not saved.';render()}}))}
+function record(d){const on=a=>a.filter(x=>x.time&&ymd(x.time)===d);return ['AL-HAQ record for '+d,'','SALES',...on(db.sales).map(x=>x.item+' x '+x.qty+' = '+N(x.total)+(x.credit?' (credit: '+x.name+')':'')),'','DEBT PAYMENTS',...on(db.pays).map(x=>x.name+': '+N(x.amt)),'','SPENDING',...on(db.spend).map(x=>x.name+': '+N(x.amt)),'','TO BUY, ADDED',...(db.buy||[]).filter(x=>x.added&&ymd(x.added)===d).map(x=>x.cat+': '+x.name+' x '+x.qty),'','BOUGHT',...on(db.buy||[]).filter(x=>x.paid!==null).map(x=>(x.cat||'Other things')+': '+x.name+' x '+x.qty+', paid '+N(x.paid))].join('\n')}
+const b64=u=>{let t='';new Uint8Array(u).forEach(c=>t+=String.fromCharCode(c));return btoa(t)};
+const bin=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function derive(pass,s){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:200000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(){const iv=crypto.getRandomValues(new Uint8Array(12));const d=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(db)));return JSON.stringify({salt:b64(salt),iv:b64(iv),data:b64(d)})}
+async function unseal(v,k){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bin(v.iv)},k,bin(v.data))))}
+const save=()=>queue=queue.then(async()=>put('shop-vault',await seal())).catch(()=>{msg='Could not save.'});
+const N=n=>'₦'+n.toLocaleString('en-NG',{maximumFractionDigits:2});
+const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+function add(tag,text,parent=app){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function input(ph,type='text'){const e=add('input','');e.placeholder=ph;e.setAttribute('aria-label',ph);e.type=type;if(type==='number'){e.min=0;e.step='any'}return e}
+function btn(text,fn,parent=app){const b=add('button',text,parent);b.onclick=fn;return b}
+function select(opts){const s=add('select','');opts.forEach(([v,t])=>add('option',t,s).value=v);return s}
+const done=t=>{msg=t;save();render()};
+function debts(){const d={};db.sales.filter(s=>s.credit).forEach(s=>d[s.name]=(d[s.name]||0)+s.total);db.pays.forEach(p=>d[p.name]=(d[p.name]||0)-p.amt);return Object.entries(d).filter(x=>x[1]>.009)}
+async function hash(p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('alhaq'+p));return [...new Uint8Array(b)].join('.')}
+function lock(){key=null;db={items:[],sales:[],pays:[],spend:[]};app.replaceChildren();
+const vault=get('shop-vault'),old=get('pass'),first=!vault&&!old,p=input(first?'Create password (6 or more)':'Password','password'),again=first?input('Repeat password','password'):null;
+btn(first?'Create':'Unlock',async()=>{note.textContent='Checking...';try{
+if(vault){const v=JSON.parse(vault);salt=bin(v.salt);key=await derive(p.value,salt);db=await unseal(v,key)}
+else{if(first&&(p.value.length<6||p.value!==again.value)){note.textContent='Use 6 or more characters and type it the same twice.';return}
+if(old&&await hash(p.value)!==old)throw 0;
+db=JSON.parse(get('shop'))||db;salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(p.value,salt);put('shop-vault',await seal());
+if(get('shop-vault')){localStorage.removeItem('shop');localStorage.removeItem('pass')}}
+render()}catch(e){key=null;note.textContent='Wrong password'}});
+const note=add('p','')}
+const views={
+Stock(){
+const sel=select([['','New item'],...db.items.map((i,n)=>[n,i.name])]);
+const f=[input('Item name'),input('Quantity','number'),input('Cost price','number'),input('Selling price','number')],keys=['name','qty','cost','price'];
+sel.onchange=()=>keys.forEach((k,j)=>f[j].value=sel.value===''?'':db.items[sel.value][k]);
+btn('Save item',()=>{const [name,qty,cost,price]=f.map(x=>x.value.trim());if(!name||[qty,cost,price].some(v=>v===''||+v<0))return done('Fill every box.');const item={name,qty:+qty,cost:+cost,price:+price};sel.value===''?db.items.push(item):db.items[sel.value]=item;done('Item saved.')});
+db.items.forEach(i=>add('div',i.name+'\nQty '+i.qty+(i.qty<=5?' (low stock)':'')+', '+N(i.price)).className='row')},
+Sell(){
+if(!db.items.length)return add('p','Add items under Stock first.');
+const sel=select(db.items.map((i,n)=>[n,i.name+' ('+i.qty+' left)'])),q=input('Quantity','number'),name=input('Customer name (required for credit)'),type=select([['','Paid'],['1','Credit (bashi)']]);
+btn('Complete sale',()=>{const i=db.items[sel.value],n=+q.value,c=!!type.value,who=name.value.trim();if(!Number.isInteger(n)||n<1||n>i.qty)return done('Check the quantity.');if(c&&!who)return done('Enter the debtor’s name.');
+i.qty-=n;const s={date:new Date().toLocaleString('en-NG'),time:Date.now(),name:who,credit:c,item:i.name,qty:n,price:i.price,cost:i.cost,total:n*i.price};db.sales.push(s);out=receipt(s);done('Sale recorded.')});
+db.sales.slice(-10).reverse().forEach(s=>btn('Receipt: '+s.item+', '+N(s.total),()=>{out=receipt(s);render()}))},
+Debtors(){
+const d=debts();if(!d.length){add('p','No one owes you.');payList();return}
+const sel=select(d.map(([n,a])=>[n,n+' owes '+N(a)])),amt=input('Amount paid','number');
+btn('Record payment',()=>{const a=+amt.value,owed=d.find(x=>x[0]===sel.value)[1];if(!(a>0&&a<=owed+.001))return done('Invalid amount.');const pay={name:sel.value,amt:a,left:owed-a,time:Date.now()};db.pays.push(pay);out=payReceipt(pay);done('Payment recorded.')});
+btn('Debtor statement',()=>{const n=sel.value;out=voucher('DEBTOR STATEMENT',['Customer: '+n,'Date: '+new Date().toLocaleString('en-NG'),...db.sales.filter(s=>s.credit&&s.name===n).map(s=>s.date+': '+s.item+' x '+s.qty+' = '+N(s.total)),'Total paid: '+N(sum(db.pays.filter(p=>p.name===n),p=>p.amt)),'BALANCE OWED: '+N(d.find(x=>x[0]===n)[1])]);render()});
+payList()},
+Spending(){
+const what=input('What was it for?'),amt=input('Amount','number');
+btn('Add spending',()=>{if(!what.value.trim()||!(+amt.value>0))return done('Fill both boxes.');db.spend.push({name:what.value.trim(),amt:+amt.value,time:Date.now(),date:new Date().toLocaleDateString('en-NG')});done('Spending added.')});
+db.spend.slice().reverse().forEach(s=>add('div',s.name+', '+N(s.amt)+'\n'+s.date).className='row')},
+'To buy'(){
+db.buy=db.buy||[];
+const cats=['Complete screen','Panel/down board','Other things','Cover and case','Sensor','Glass','Power flex'];
+const cat=select(cats.map(c=>[c,c]));cat.setAttribute('aria-label','Category');
+const what=input('Item to buy'),q=input('Quantity','number'),est=input('Expected total cost','number');
+btn('Add to list',()=>{if(!what.value.trim()||!(+q.value>0))return done('Enter the item and quantity.');db.buy.push({added:Date.now(),cat:cat.value,name:what.value.trim(),qty:+q.value,est:+est.value||0,paid:null});done('Added to your list.')});
+const open=db.buy.filter(x=>x.paid===null);
+add('h2','Still to buy: '+N(sum(open,x=>x.est)));
+cats.forEach(c=>{const group=open.filter(x=>(x.cat||'Other things')===c);if(!group.length)return;add('h3',c+': '+N(sum(group,x=>x.est)));
+group.forEach(x=>{const r=add('div',x.name+', qty '+x.qty+', about '+N(x.est));r.className='row';const paid=input('Amount actually paid','number');r.append(paid);
+btn('Mark as bought',()=>{if(!(paid.value!==''&&+paid.value>=0))return done('Enter the amount paid.');x.paid=+paid.value;x.time=Date.now();out=buyReceipt(x);done('Bought. Now update the quantity under Stock.')},r);
+btn('Remove',()=>{db.buy.splice(db.buy.indexOf(x),1);done('Removed.')},r)})});
+add('h2','Bought');db.buy.filter(x=>x.paid!==null).slice(-20).reverse().forEach(x=>btn((x.cat||'Other things')+': '+x.name+', qty '+x.qty+', paid '+N(x.paid),()=>{out=buyReceipt(x);render()}))},
+Balance(){
+const m=money();add('div',['Cash sales: '+N(m.cash),'Debts collected: '+N(m.paid),'Less spending: '+N(m.spent),'Less new purchases: '+N(m.bought),'Balance: '+N(m.bal),'','Still owed to you: '+N(sum(debts(),x=>x[1]))].join('\n')).className='row'},
+Profit(){
+const per=select([['1','Today'],['7','7 days'],['30','30 days'],['0','All time']]),r=add('div','');r.className='row';
+per.onchange=()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-per.value+1);const from=per.value==='0'?0:+d,s=db.sales.filter(x=>x.time>=from),gross=sum(s,x=>x.qty*(x.price-x.cost)),spent=sum(db.spend.filter(x=>x.time>=from),x=>x.amt),by={};s.forEach(x=>by[x.item]=(by[x.item]||0)+x.qty*(x.price-x.cost));
+r.textContent=['Profit from sales: '+N(gross),'Less spending: '+N(spent),'Net profit: '+N(gross-spent),'(includes credit sales not yet paid)','','By item:',...Object.entries(by).sort((a,b)=>b[1]-a[1]).map(x=>x[0]+': '+N(x[1]))].join('\n')};per.onchange()},
+Records(){
+const d=input('Date','date'),r=add('div','');r.className='row';d.value=ymd(Date.now());d.onchange=()=>r.textContent=record(d.value);d.onchange();
+btn('Save this day to phone',async()=>done(await toPhone('alhaq-record-'+d.value+'.txt',record(d.value))?'Record saved.':'Record not saved.'))},
+AI(){
+if(!ai)return add('p','AI is not available right now. Reopen this tab, or add items under To buy.');
+add('p','Type or paste what you want to buy. Check the list before adding it.');
+const t=add('textarea','');t.rows=4;t.setAttribute('aria-label','Your list');t.placeholder='e.g. 3 Tecno Spark 10 screens, 5 glass for Redmi 12';
+const box=add('div','');
+const go=btn('Read my list',async()=>{if(!t.value.trim())return;go.disabled=true;box.textContent='Reading...';
+try{const got=await ai.json('Turn this phone repair shop shopping list (English or Hausa) into JSON only: an array of {"cat","name","qty","est"}. cat is one of '+JSON.stringify(CATS)+'. qty defaults to 1. est is the expected total cost in naira, 0 if not stated. List:\n'+t.value);
+const list=got.filter(x=>x&&x.name).map(x=>({cat:CATS.includes(x.cat)?x.cat:'Other things',name:String(x.name),qty:+x.qty>0?+x.qty:1,est:+x.est>0?+x.est:0,paid:null}));
+if(!list.length)throw 0;box.textContent='';list.forEach(x=>add('div',x.cat+': '+x.name+', qty '+x.qty+', about '+N(x.est),box).className='row');
+btn('Add to To buy',()=>{db.buy=db.buy||[];list.forEach(x=>db.buy.push({...x,added:Date.now()}));done(list.length+' items added.')},box)}catch(e){box.textContent='Could not read the list. Try again.'}go.disabled=false})},
+Reports(){
+const per=select([['1','Today'],['7','7 days'],['30','30 days'],['0','All time']]),r=add('div','');r.className='row';
+per.onchange=()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-per.value+1);const from=per.value==='0'?0:+d,w=a=>a.filter(x=>x.time>=from),s=w(db.sales),profit=sum(s,x=>x.qty*(x.price-x.cost)),spent=sum(w(db.spend),x=>x.amt),sold={};s.forEach(x=>sold[x.item]=(sold[x.item]||0)+x.qty);
+r.textContent=['Sales: '+N(sum(s,x=>x.total)),'Profit: '+N(profit),'Spending: '+N(spent),'Profit after spending: '+N(profit-spent),'Debts outstanding: '+N(sum(debts(),x=>x[1])),'Stock value: '+N(sum(db.items,i=>i.qty*i.cost)),'Best sellers: '+Object.entries(sold).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0]+' ('+x[1]+')').join(', ')].join('\n')};per.onchange();
+add('h2','Backup and restore');
+btn('Save backup to phone',async()=>{const data=await seal();try{if(!files)throw 0;await files.save({filename:'alhaq-backup-'+new Date().toISOString().slice(0,10)+'.txt',data});put('backed',ymd(Date.now()));done('Backup saved. Check your Downloads folder.')}catch(e){done('The backup was not saved.')}});
+add('p','To restore, enter that backup’s password, then choose the file.');
+const pw=input('Backup password','password'),f=input('Backup file','file');
+let armed=false;const b=btn('Restore backup',async()=>{if(!f.files[0])return done('Choose a backup file.');if(!armed){armed=true;b.textContent='Tap again to replace all data';return}
+try{const v=JSON.parse(await f.files[0].text()),d=await unseal(v,await derive(pw.value,bin(v.salt)));db=d;done('Restored.')}catch(e){done('Wrong password or bad file.')}})},
+Reset(){
+add('p','This erases all records and your password from this app. It cannot be undone. Save a backup under Reports first. Files already on your phone stay there.').className='row';
+const w=input('Type RESET to confirm');
+const b=btn('Erase everything',async()=>{if(w.value.trim().toUpperCase()!=='RESET'){b.textContent='Type RESET in the box first';return}await queue;try{['shop-vault','shop','pass','backed'].forEach(k=>localStorage.removeItem(k))}catch(e){return done('Could not reset.')}msg=out='';tab='Stock';lock()});b.style.background='#b3261e';b.style.color='#fff'}
+};
+function money(){const cash=sum(db.sales.filter(s=>!s.credit),s=>s.total),paid=sum(db.pays,p=>p.amt),spent=sum(db.spend,s=>s.amt),bought=sum((db.buy||[]).filter(x=>x.paid!==null),x=>x.paid);return {cash,paid,spent,bought,bal:cash+paid-spent-bought}}
+function voucher(title,lines){return ['AL-HAQ G.S.M SOLUTIONS','No3 Unguwar Tsamiya, adjacent Christopher Building materials, Dutsin Ma 821101, Katsina','09067872162','',title,...lines].join('\n')}
+function payReceipt(p){return voucher('PAYMENT RECEIPT',['Customer: '+p.name,'Date: '+new Date(p.time).toLocaleString('en-NG'),'Amount paid: '+N(p.amt),p.left===undefined?'':'Balance left: '+N(p.left),'Mun gode! Sai kun sake dawowa.'])}
+function buyReceipt(x){return voucher('PURCHASE RECORD',['Date: '+new Date(x.time).toLocaleString('en-NG'),'Category: '+(x.cat||'Other things'),'Item: '+x.name,'Quantity: '+x.qty,'AMOUNT PAID: '+N(x.paid)])}
+function payList(){db.pays.slice(-10).reverse().forEach(p=>btn('Payment receipt: '+p.name+', '+N(p.amt),()=>{out=payReceipt(p);render()}))}
+function receipt(s){return ['AL-HAQ G.S.M SOLUTIONS','No3 Unguwar Tsamiya, adjacent Christopher Building materials, Dutsin Ma 821101, Katsina','09067872162','Date: '+s.date,s.name&&'Customer: '+s.name,s.item+'  '+s.qty+' x '+N(s.price),'TOTAL: '+N(s.total),s.credit?'ON CREDIT (BASHI)':'PAID','Mun gode da sayayya! Sai kun sake dawowa.'].filter(Boolean).join('\n')}
+function render(){app.replaceChildren();const nav=add('nav','');Object.keys(views).forEach(k=>btn(k,()=>{tab=k;msg=out='';render()},nav));
+const bal=money().bal;
+add('h2','Balance: '+N(bal));add('p',msg).setAttribute('role','status');
+if(out){drawReceipt(out);const c=btn('Copy receipt',()=>navigator.clipboard.writeText(out).then(()=>c.textContent='Copied',()=>c.textContent='Press and hold the receipt to copy'))}
+if(get('backed')!==ymd(Date.now())&&tab!=='Reports')add('p','No backup saved today. Save one under Reports.');views[tab]();btn('Lock app',()=>{msg=out='';lock()})}
+lock();
+</script>
+</body>
+</html>
